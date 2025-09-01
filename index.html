@@ -1,0 +1,895 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Chessence - Chess Game Database</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/@supabase/supabase-js@2"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <!-- Chessboard dependencies -->
+    <link rel="stylesheet" href="https://unpkg.com/@chrisoakman/chessboardjs@1.0.0/dist/chessboard-1.0.0.min.css">
+    <script src="https://code.jquery.com/jquery-3.5.1.min.js"></script>
+    <script src="https://unpkg.com/@chrisoakman/chessboardjs@1.0.0/dist/chessboard-1.0.0.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.2/chess.min.js"></script>
+
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #1a202c;
+            color: #e2e8f0;
+        }
+        .modal-backdrop {
+            background-color: rgba(0, 0, 0, 0.75);
+        }
+        .form-input, .form-select, .form-textarea, .form-radio {
+            background-color: #2d3748;
+            border-color: #4a5568;
+            color: #e2e8f0;
+        }
+        .form-input::placeholder {
+            color: #a0aec0;
+        }
+        .btn-primary {
+            background-color: #4a5568;
+            color: #ffffff;
+            font-weight: 600;
+            transition: background-color 0.3s;
+        }
+        .btn-primary:hover {
+            background-color: #2d3748;
+        }
+        .btn-secondary {
+            background-color: #718096;
+            color: #ffffff;
+            transition: background-color 0.3s;
+        }
+        .btn-secondary:hover {
+            background-color: #4a5568;
+        }
+        .card {
+            background-color: #2d3748;
+            border: 1px solid #4a5568;
+        }
+        .tab-active {
+            border-bottom: 2px solid #63b3ed;
+            color: #63b3ed;
+        }
+        .tab {
+            border-bottom: 2px solid transparent;
+        }
+        /* Make sure the board is responsive */
+        #gameBoard {
+            width: 100%;
+            max-width: 400px; /* Or whatever max-width you want */
+            margin: 0 auto;
+        }
+    </style>
+</head>
+<body class="antialiased">
+
+    <!-- App Container -->
+    <div id="app" class="min-h-screen container mx-auto p-4 md:p-8">
+        
+        <!-- Header -->
+        <header class="flex justify-between items-center mb-8">
+            <h1 class="text-4xl font-bold text-white tracking-tight">Chessence</h1>
+            <button id="adminLoginBtn" class="btn-primary py-2 px-4 rounded-lg shadow-md">Admin Panel</button>
+        </header>
+
+        <!-- Main Content -->
+        <main id="mainContent">
+             <!-- Search and Filter -->
+            <div class="flex flex-col md:flex-row gap-4 mb-6">
+                <select id="searchType" class="form-select md:w-1/4 p-3 rounded-lg">
+                    <option value="player">Search by Player Name</option>
+                    <option value="id">Search by FIDE ID</option>
+                    <option value="opening">Search by Opening/PGN</option>
+                </select>
+                <input id="searchInput" type="text" placeholder="Search for a player..." class="form-input w-full p-3 rounded-lg shadow-inner">
+            </div>
+
+            <!-- Results Grid -->
+            <div id="resultsGrid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
+                <!-- Player or Game cards will be injected here -->
+            </div>
+             <p id="noResultsMessage" class="text-center text-gray-400 mt-10 hidden">No players found. The admin can add players via the admin panel.</p>
+        </main>
+
+        <!-- Admin Login Modal -->
+        <div id="loginModal" class="fixed inset-0 z-50 flex items-center justify-center modal-backdrop hidden">
+            <div class="bg-gray-800 p-8 rounded-xl shadow-2xl w-full max-w-md m-4">
+                <h2 class="text-2xl font-bold mb-6 text-center">Admin Login</h2>
+                <form id="loginForm">
+                    <div class="mb-4">
+                        <label for="password" class="block text-gray-400 mb-2">Password</label>
+                        <input type="password" id="password" class="form-input w-full p-3 rounded-lg" required>
+                    </div>
+                    <p id="loginError" class="text-red-400 text-sm mb-4 h-5"></p>
+                    <button type="submit" class="btn-primary w-full py-3 rounded-lg text-lg">Login</button>
+                    <button type="button" id="closeLoginModal" class="btn-secondary w-full py-2 rounded-lg mt-3">Cancel</button>
+                </form>
+            </div>
+        </div>
+
+        <!-- Admin Panel Modal -->
+        <div id="adminPanelModal" class="fixed inset-0 z-50 flex items-center justify-center modal-backdrop hidden">
+            <div class="bg-gray-800 p-8 rounded-xl shadow-2xl w-full max-w-4xl m-4 h-full max-h-[90vh] flex flex-col">
+                <div class="flex justify-between items-center mb-6">
+                    <h2 class="text-2xl font-bold">Admin Panel</h2>
+                    <button id="closeAdminPanel" class="text-gray-400 hover:text-white text-3xl">&times;</button>
+                </div>
+                
+                <!-- Tabs -->
+                <div class="border-b border-gray-700 mb-6">
+                    <nav class="flex space-x-8" aria-label="Tabs">
+                        <button id="addPlayerTab" class="tab tab-active py-4 px-1 text-lg font-medium">Add Player</button>
+                        <button id="addGameTab" class="tab py-4 px-1 text-lg font-medium">Add Game</button>
+                        <button id="managePlayersTab" class="tab py-4 px-1 text-lg font-medium">Manage Players</button>
+                    </nav>
+                </div>
+
+                <div class="flex-grow overflow-y-auto pr-4">
+                    <!-- Add Player Form -->
+                    <div id="addPlayerSection">
+                        <form id="addPlayerForm" class="space-y-4">
+                             <div>
+                                <label for="playerName" class="block text-gray-400 mb-2">Player Name</label>
+                                <input type="text" id="playerName" class="form-input w-full p-3 rounded-lg" required>
+                            </div>
+                             <div>
+                                <label for="fideId" class="block text-gray-400 mb-2">FIDE ID</label>
+                                <input type="number" id="fideId" class="form-input w-full p-3 rounded-lg">
+                            </div>
+                            <div>
+                                <label for="fideLink" class="block text-gray-400 mb-2">FIDE Profile Link</label>
+                                <input type="url" id="fideLink" class="form-input w-full p-3 rounded-lg">
+                            </div>
+                            <div>
+                                <label for="rating" class="block text-gray-400 mb-2">Rating</label>
+                                <input type="number" id="rating" class="form-input w-full p-3 rounded-lg">
+                            </div>
+                            <div>
+                                <label for="country" class="block text-gray-400 mb-2">Country</label>
+                                <input type="text" id="country" class="form-input w-full p-3 rounded-lg">
+                            </div>
+                            <div>
+                                <label for="details" class="block text-gray-400 mb-2">Other Details</label>
+                                <textarea id="details" rows="3" class="form-textarea w-full p-3 rounded-lg"></textarea>
+                            </div>
+                            <button type="submit" class="btn-primary w-full py-3 rounded-lg text-lg mt-4">Add Player</button>
+                        </form>
+                    </div>
+
+                    <!-- Add Game Form (Updated) -->
+                    <div id="addGameSection" class="hidden">
+                        <form id="addGameForm" class="space-y-4">
+                            <div>
+                                <label for="profilePlayer" class="block text-gray-400 mb-2">Player in Profile</label>
+                                <select id="profilePlayer" class="form-select w-full p-3 rounded-lg" required></select>
+                            </div>
+                            <div>
+                                <label class="block text-gray-400 mb-2">Color for this Player</label>
+                                <div class="flex space-x-4">
+                                    <label class="flex items-center">
+                                        <input type="radio" name="playerColor" value="white" class="form-radio h-4 w-4 text-blue-600" checked>
+                                        <span class="ml-2 text-white">White</span>
+                                    </label>
+                                    <label class="flex items-center">
+                                        <input type="radio" name="playerColor" value="black" class="form-radio h-4 w-4 text-blue-600">
+                                        <span class="ml-2 text-white">Black</span>
+                                    </label>
+                                </div>
+                            </div>
+                            <div>
+                                <label for="opponentPlayer" class="block text-gray-400 mb-2">Opponent</label>
+                                <select id="opponentPlayer" class="form-select w-full p-3 rounded-lg" required></select>
+                            </div>
+                            <div id="newOpponentFields" class="hidden space-y-4 border-t border-gray-700 pt-4">
+                                <h4 class="text-lg font-semibold text-gray-300">New Opponent Details</h4>
+                                <div>
+                                    <label for="opponentName" class="block text-gray-400 mb-2">Opponent Name</label>
+                                    <input type="text" id="opponentName" class="form-input w-full p-3 rounded-lg">
+                                </div>
+                                <div>
+                                    <label for="opponentRating" class="block text-gray-400 mb-2">Opponent Rating</label>
+                                    <input type="number" id="opponentRating" class="form-input w-full p-3 rounded-lg">
+                                </div>
+                            </div>
+                            <div>
+                                <label for="result" class="block text-gray-400 mb-2">Result</label>
+                                <select id="result" class="form-select w-full p-3 rounded-lg" required>
+                                    <option value="1-0">1-0 (White Wins)</option>
+                                    <option value="0-1">0-1 (Black Wins)</option>
+                                    <option value="1/2-1/2">1/2-1/2 (Draw)</option>
+                                </select>
+                            </div>
+                             <div>
+                                <label for="event" class="block text-gray-400 mb-2">Event</label>
+                                <input type="text" id="event" class="form-input w-full p-3 rounded-lg">
+                            </div>
+                             <div>
+                                <label for="date" class="block text-gray-400 mb-2">Date</label>
+                                <input type="date" id="date" class="form-input w-full p-3 rounded-lg">
+                            </div>
+                            <div>
+                                <label for="pgn" class="block text-gray-400 mb-2">PGN</label>
+                                <textarea id="pgn" rows="6" class="form-textarea w-full p-3 rounded-lg" required></textarea>
+                            </div>
+                            <button type="submit" class="btn-primary w-full py-3 rounded-lg text-lg mt-4">Add Game</button>
+                        </form>
+                    </div>
+
+                    <!-- Manage Players Section -->
+                    <div id="managePlayersSection" class="hidden">
+                        <h3 class="text-xl font-semibold mb-4">All Players</h3>
+                        <div id="adminPlayersList" class="space-y-2 max-h-[60vh] overflow-y-auto">
+                            <!-- Player list will be injected here -->
+                        </div>
+                    </div>
+                </div>
+                 <p id="adminFeedback" class="text-green-400 text-center h-6 mt-4"></p>
+            </div>
+        </div>
+
+        <!-- Edit Player Modal -->
+        <div id="editPlayerModal" class="fixed inset-0 z-50 flex items-center justify-center modal-backdrop hidden">
+            <div class="bg-gray-800 p-8 rounded-xl shadow-2xl w-full max-w-lg m-4">
+                <div class="flex justify-between items-center mb-6">
+                    <h2 class="text-2xl font-bold">Edit Player</h2>
+                    <button id="closeEditPlayerModal" class="text-gray-400 hover:text-white text-3xl">&times;</button>
+                </div>
+                <form id="editPlayerForm" class="space-y-4">
+                    <input type="hidden" id="editPlayerId">
+                    <div>
+                        <label for="editPlayerName" class="block text-gray-400 mb-2">Player Name</label>
+                        <input type="text" id="editPlayerName" class="form-input w-full p-3 rounded-lg" required>
+                    </div>
+                    <div>
+                        <label for="editFideId" class="block text-gray-400 mb-2">FIDE ID</label>
+                        <input type="number" id="editFideId" class="form-input w-full p-3 rounded-lg">
+                    </div>
+                    <div>
+                        <label for="editFideLink" class="block text-gray-400 mb-2">FIDE Profile Link</label>
+                        <input type="url" id="editFideLink" class="form-input w-full p-3 rounded-lg">
+                    </div>
+                    <div>
+                        <label for="editRating" class="block text-gray-400 mb-2">Rating</label>
+                        <input type="number" id="editRating" class="form-input w-full p-3 rounded-lg">
+                    </div>
+                    <div>
+                        <label for="editCountry" class="block text-gray-400 mb-2">Country</label>
+                        <input type="text" id="editCountry" class="form-input w-full p-3 rounded-lg">
+                    </div>
+                    <div>
+                        <label for="editDetails" class="block text-gray-400 mb-2">Other Details</label>
+                        <textarea id="editDetails" rows="3" class="form-textarea w-full p-3 rounded-lg"></textarea>
+                    </div>
+                    <button type="submit" class="btn-primary w-full py-3 rounded-lg text-lg mt-4">Update Player</button>
+                </form>
+            </div>
+        </div>
+        
+        <!-- Player Details Modal -->
+        <div id="playerDetailsModal" class="fixed inset-0 z-50 flex items-center justify-center modal-backdrop hidden">
+            <div id="playerDetailsContent" class="bg-gray-800 p-8 rounded-xl shadow-2xl w-full max-w-3xl m-4 h-full max-h-[90vh] flex flex-col">
+                 <!-- Content will be injected here -->
+            </div>
+        </div>
+        
+        <!-- Game Details Modal -->
+        <div id="gameDetailsModal" class="fixed inset-0 z-50 flex items-center justify-center modal-backdrop hidden">
+            <div id="gameDetailsContent" class="bg-gray-800 p-6 md:p-8 rounded-xl shadow-2xl w-full max-w-4xl m-4 h-full max-h-[95vh] flex flex-col">
+                <div class="flex justify-between items-center mb-4">
+                    <h2 id="gameTitle" class="text-2xl font-bold">Game Details</h2>
+                    <button id="closeGameDetails" class="text-gray-400 hover:text-white text-3xl">&times;</button>
+                </div>
+                <div class="flex-grow overflow-y-auto grid grid-cols-1 md:grid-cols-2 gap-6">
+                    <div>
+                        <div id="gameBoard" class="mb-4"></div>
+                        <div class="flex justify-center items-center space-x-2">
+                            <button id="btnStart" class="btn-secondary px-3 py-2 rounded-lg">⏮</button>
+                            <button id="btnPrev" class="btn-secondary px-3 py-2 rounded-lg">⏪</button>
+                            <button id="btnNext" class="btn-secondary px-3 py-2 rounded-lg">⏩</button>
+                            <button id="btnEnd" class="btn-secondary px-3 py-2 rounded-lg">⏭</button>
+                        </div>
+                         <p id="moveStatus" class="text-center mt-2 text-gray-400"></p>
+                    </div>
+                    <div>
+                        <h3 class="text-xl font-semibold mb-2">Game Info</h3>
+                        <div id="gameInfo" class="text-gray-300 space-y-2"></div>
+                        <h3 class="text-xl font-semibold mt-4 mb-2">PGN</h3>
+                        <pre id="gamePgn" class="bg-gray-900 p-3 rounded-md text-sm whitespace-pre-wrap h-48 overflow-y-auto"></pre>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+    </div>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            // --- SUPABASE SETUP ---
+            const SUPABASE_URL = 'https://coluxplihtwvbvqhvyto.supabase.co';
+            const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImNvbHV4cGxpaHR3dmJ2cWh2eXRvIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTY3NTAyNDMsImV4cCI6MjA3MjMyNjI0M30.tpxlqwXg5ZM_I6t2AaINHWCjc3QE53-Z2ShSERiUKYo';
+            const supabaseClient = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+            
+            // --- STATE ---
+            let players = [];
+            let games = [];
+            let board = null;
+            let chess = new Chess();
+            let moveHistory = [];
+            let currentMove = -1;
+
+            // --- SELECTORS ---
+            const adminLoginBtn = document.getElementById('adminLoginBtn');
+            const loginModal = document.getElementById('loginModal');
+            const closeLoginModal = document.getElementById('closeLoginModal');
+            const loginForm = document.getElementById('loginForm');
+            const loginError = document.getElementById('loginError');
+
+            const adminPanelModal = document.getElementById('adminPanelModal');
+            const closeAdminPanel = document.getElementById('closeAdminPanel');
+            const adminFeedback = document.getElementById('adminFeedback');
+            
+            const addPlayerTab = document.getElementById('addPlayerTab');
+            const addGameTab = document.getElementById('addGameTab');
+            const managePlayersTab = document.getElementById('managePlayersTab');
+            const addPlayerSection = document.getElementById('addPlayerSection');
+            const addGameSection = document.getElementById('addGameSection');
+            const managePlayersSection = document.getElementById('managePlayersSection');
+            
+            const addPlayerForm = document.getElementById('addPlayerForm');
+            const addGameForm = document.getElementById('addGameForm');
+
+            const resultsGrid = document.getElementById('resultsGrid');
+            const noResultsMessage = document.getElementById('noResultsMessage');
+            const searchInput = document.getElementById('searchInput');
+            const searchType = document.getElementById('searchType');
+            
+            const playerDetailsModal = document.getElementById('playerDetailsModal');
+            const playerDetailsContent = document.getElementById('playerDetailsContent');
+            
+            const gameDetailsModal = document.getElementById('gameDetailsModal');
+            const closeGameDetails = document.getElementById('closeGameDetails');
+
+            const editPlayerModal = document.getElementById('editPlayerModal');
+            const closeEditPlayerModal = document.getElementById('closeEditPlayerModal');
+            const editPlayerForm = document.getElementById('editPlayerForm');
+            const adminPlayersList = document.getElementById('adminPlayersList');
+
+            const opponentPlayerSelect = document.getElementById('opponentPlayer');
+            const newOpponentFields = document.getElementById('newOpponentFields');
+
+
+            // --- ADMIN CREDENTIALS ---
+            const ADMIN_PASSWORD = '123456789#Osama';
+
+            // --- FUNCTIONS ---
+
+            const fetchPlayers = async () => {
+                const { data, error } = await supabaseClient.from('players').select('*').order('name');
+                if (error) {
+                    console.error('Error fetching players:', error);
+                } else {
+                    players = data;
+                    if (document.getElementById('app').offsetParent !== null) {
+                        renderPlayers(players);
+                        populatePlayerSelects();
+                    }
+                }
+            };
+            
+            const fetchGames = async () => {
+                const { data, error } = await supabaseClient.from('games').select(`*`).order('date', { ascending: false });
+                if(error){
+                    console.error('Error fetching games:', error);
+                } else {
+                    games = data;
+                }
+            };
+            
+            const performSearch = () => {
+                const term = searchInput.value.toLowerCase();
+                const type = searchType.value;
+                resultsGrid.innerHTML = '';
+
+                if (!term && type !== 'opening') {
+                    renderPlayers(players);
+                    return;
+                }
+
+                let filtered;
+                if (type === 'player') {
+                    filtered = players.filter(p => p.name.toLowerCase().includes(term));
+                    renderPlayers(filtered);
+                } else if (type === 'id') {
+                    filtered = players.filter(p => p.fide_id && p.fide_id.toString().includes(term));
+                    renderPlayers(filtered);
+                } else if (type === 'opening') {
+                    filtered = games.filter(g => g.pgn.toLowerCase().includes(term));
+                    renderGames(filtered);
+                }
+            };
+            
+            searchType.addEventListener('change', () => {
+                const placeholders = {
+                    player: "Search for a player by name...",
+                    id: "Search for a player by FIDE ID...",
+                    opening: "Search games by opening, e.g., 'Sicilian'..."
+                };
+                searchInput.placeholder = placeholders[searchType.value];
+                performSearch();
+            });
+
+            const renderPlayers = (playersToRender) => {
+                resultsGrid.innerHTML = '';
+                if(playersToRender.length === 0){
+                     noResultsMessage.classList.remove('hidden');
+                     noResultsMessage.textContent = searchInput.value ? 'No players match your search.' : 'No players found. The admin can add players via the admin panel.';
+                } else {
+                    noResultsMessage.classList.add('hidden');
+                }
+
+                playersToRender.forEach(player => {
+                    const playerCard = document.createElement('div');
+                    playerCard.className = 'card rounded-lg p-5 shadow-lg flex flex-col justify-between cursor-pointer transform hover:scale-105 transition-transform duration-300';
+                    playerCard.innerHTML = `
+                        <div>
+                            <h3 class="text-xl font-bold truncate">${player.name}</h3>
+                            <p class="text-gray-400">${player.country || 'N/A'}</p>
+                            <p class="text-blue-400 font-semibold">${player.rating || 'Unrated'}</p>
+                        </div>
+                        <div class="mt-4 text-sm">
+                            <p class="text-gray-500">FIDE ID: ${player.fide_id || 'N/A'}</p>
+                             ${player.fide_link ? `<a href="${player.fide_link}" target="_blank" class="text-blue-400 hover:underline" onclick="event.stopPropagation()">FIDE Profile &rarr;</a>` : ''}
+                        </div>
+                    `;
+                    playerCard.addEventListener('click', () => showPlayerDetails(player.id));
+                    resultsGrid.appendChild(playerCard);
+                });
+            };
+            
+            const renderGames = (gamesToRender) => {
+                 resultsGrid.innerHTML = '';
+                 if(gamesToRender.length === 0){
+                     noResultsMessage.classList.remove('hidden');
+                     noResultsMessage.textContent = 'No games match your search.';
+                } else {
+                    noResultsMessage.classList.add('hidden');
+                }
+                
+                gamesToRender.forEach(game => {
+                    const gameCard = document.createElement('div');
+                    gameCard.className = 'card rounded-lg p-5 shadow-lg flex flex-col justify-between cursor-pointer transform hover:scale-105 transition-transform duration-300';
+                    
+                    const whitePlayerHtml = game.white_player_id 
+                        ? `<span class="cursor-pointer hover:text-blue-400" data-player-id="${game.white_player_id}">${game.white_player_name}</span>`
+                        : `<span>${game.white_player_name}</span>`;
+                    const blackPlayerHtml = game.black_player_id
+                        ? `<span class="cursor-pointer hover:text-blue-400" data-player-id="${game.black_player_id}">${game.black_player_name}</span>`
+                        : `<span>${game.black_player_name}</span>`;
+
+                    gameCard.innerHTML = `
+                        <div>
+                           <div class="font-semibold text-lg">
+                                ${whitePlayerHtml}
+                                <span class="text-gray-400 mx-1">vs</span>
+                                ${blackPlayerHtml}
+                            </div>
+                            <p class="text-gray-400">${game.event || 'Casual Game'}</p>
+                        </div>
+                        <div class="mt-4 flex justify-between items-center">
+                            <p class="text-sm text-gray-500">${game.date ? new Date(game.date).toLocaleDateString() : 'N/A'}</p>
+                             <p class="text-lg font-bold">${game.result}</p>
+                        </div>
+                    `;
+                    gameCard.addEventListener('click', (e) => {
+                        if (e.target.dataset.playerId) {
+                             e.stopPropagation();
+                             showPlayerDetails(parseInt(e.target.dataset.playerId));
+                        } else {
+                             showGameDetails(game.id);
+                        }
+                    });
+                    resultsGrid.appendChild(gameCard);
+                });
+            };
+
+            const populateAdminPlayerList = () => {
+                adminPlayersList.innerHTML = '';
+                if (players.length === 0) {
+                    adminPlayersList.innerHTML = `<p class="text-gray-500">No players in the database.</p>`;
+                    return;
+                }
+                players.forEach(player => {
+                    const playerEl = document.createElement('div');
+                    playerEl.className = 'flex justify-between items-center bg-gray-700 p-3 rounded-lg';
+                    playerEl.innerHTML = `
+                        <div>
+                            <p class="font-semibold">${player.name}</p>
+                            <p class="text-sm text-gray-400">ID: ${player.id}</p>
+                        </div>
+                        <button data-player-id="${player.id}" class="edit-player-btn btn-secondary px-3 py-1 rounded-md text-sm">Edit</button>
+                    `;
+                    adminPlayersList.appendChild(playerEl);
+                });
+            };
+
+            const showEditPlayerModal = (playerId) => {
+                const player = players.find(p => p.id === playerId);
+                if (!player) return;
+
+                document.getElementById('editPlayerId').value = player.id;
+                document.getElementById('editPlayerName').value = player.name;
+                document.getElementById('editFideId').value = player.fide_id;
+                document.getElementById('editFideLink').value = player.fide_link;
+                document.getElementById('editRating').value = player.rating;
+                document.getElementById('editCountry').value = player.country;
+                document.getElementById('editDetails').value = player.details;
+
+                editPlayerModal.classList.remove('hidden');
+            };
+
+            const updateMoveButtons = () => {
+                $('#btnStart').prop('disabled', currentMove <= 0);
+                $('#btnPrev').prop('disabled', currentMove <= 0);
+                $('#btnNext').prop('disabled', currentMove >= moveHistory.length - 1);
+                $('#btnEnd').prop('disabled', currentMove >= moveHistory.length - 1);
+                $('#moveStatus').text(`Move: ${Math.ceil((currentMove + 1) / 2)} / ${Math.ceil(moveHistory.length / 2)}`);
+            };
+            
+            const navigateMoves = (index) => {
+                currentMove = index;
+                const move = moveHistory[currentMove];
+                if (move && typeof move.fen === 'string') {
+                    chess.load(move.fen);
+                    board.position(chess.fen());
+                } else {
+                    console.error(`Could not navigate to move index ${index}. Invalid move history.`, move);
+                }
+                updateMoveButtons();
+            };
+
+            const showGameDetails = (gameId) => {
+                const game = games.find(g => g.id === gameId);
+                if (!game) return;
+
+                const whiteRating = game.white_player_rating ? `(${game.white_player_rating})` : '';
+                const blackRating = game.black_player_rating ? `(${game.black_player_rating})` : '';
+
+                const whitePlayerInfoHtml = game.white_player_id
+                    ? `<span class="cursor-pointer hover:text-blue-400" data-player-id="${game.white_player_id}">${game.white_player_name} ${whiteRating}</span>`
+                    : `<span>${game.white_player_name} ${whiteRating}</span>`;
+                
+                const blackPlayerInfoHtml = game.black_player_id
+                    ? `<span class="cursor-pointer hover:text-blue-400" data-player-id="${game.black_player_id}">${game.black_player_name} ${blackRating}</span>`
+                    : `<span>${game.black_player_name} ${blackRating}</span>`;
+
+                $('#gameTitle').text(`${game.white_player_name} vs ${game.black_player_name}`);
+                $('#gameInfo').html(`
+                    <p><strong>White:</strong> ${whitePlayerInfoHtml}</p>
+                    <p><strong>Black:</strong> ${blackPlayerInfoHtml}</p>
+                    <p><strong>Result:</strong> ${game.result}</p>
+                    <p><strong>Event:</strong> ${game.event || 'N/A'}</p>
+                    <p><strong>Date:</strong> ${game.date ? new Date(game.date).toLocaleDateString() : 'N/A'}</p>
+                `);
+                
+                const pgn = game.pgn || '';
+                $('#gamePgn').text(pgn);
+                
+                const validationChess = new Chess();
+                moveHistory = []; // Reset move history
+
+                if (pgn && validationChess.load_pgn(pgn)) {
+                    const historyOfMoves = validationChess.history();
+                    validationChess.reset(); // Go back to the start
+                    moveHistory.push({ fen: validationChess.fen() }); // Add starting position
+
+                    historyOfMoves.forEach(move => {
+                        validationChess.move(move);
+                        moveHistory.push({ fen: validationChess.fen() });
+                    });
+                } else {
+                    console.error("Invalid PGN detected:", pgn);
+                    // Default to a standard starting position if PGN is invalid or empty
+                    moveHistory = [{ fen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1' }];
+                    if (pgn) { // Only show error in UI if there was a PGN to begin with
+                        $('#gamePgn').text(pgn + '\n\nError: Could not load PGN. Displaying starting position.');
+                    }
+                }
+
+                chess = new Chess(); // The main chess object for navigation is always clean
+                currentMove = 0;
+                
+                // Destroy the previous board instance if it exists to ensure a clean render
+                if (board) {
+                    board.destroy();
+                }
+                
+                const boardConfig = {
+                    position: 'start',
+                    draggable: false,
+                    pieceTheme: function(piece) {
+                        const pieces = {
+                            'wK': '♔', 'wQ': '♕', 'wR': '♖', 'wB': '♗', 'wN': '♘', 'wP': '♙',
+                            'bK': '♚', 'bQ': '♛', 'bR': '♜', 'bB': '♝', 'bN': '♞', 'bP': '♟︎'
+                        };
+                        const emoji = pieces[piece];
+                        // Use an inline SVG data URI to render the emoji text. This avoids external image loading.
+                        const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 45 45">
+                                       <text x="50%" y="50%" dominant-baseline="middle" text-anchor="middle" font-size="42" style="fill: ${piece.startsWith('w') ? '#fff' : '#000'}; text-shadow: 0 0 2px #555;">
+                                         ${emoji}
+                                       </text>
+                                     </svg>`;
+                        return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+                    }
+                };
+                board = Chessboard('gameBoard', boardConfig);
+                $(window).resize(board.resize);
+                
+                gameDetailsModal.classList.remove('hidden');
+
+                // The board must be resized *after* the modal is made visible,
+                // otherwise it will have a width of 0 and won't appear.
+                // A setTimeout ensures this runs after the browser has rendered the modal.
+                setTimeout(() => {
+                    if (board) {
+                        board.resize();
+                        navigateMoves(0); // Set the position after resizing
+                    }
+                }, 0);
+            };
+            
+            $('#gameInfo').on('click', '[data-player-id]', function() {
+                const playerId = parseInt($(this).data('playerId'));
+                gameDetailsModal.classList.add('hidden');
+                showPlayerDetails(playerId);
+            });
+
+            $('#btnStart').on('click', () => navigateMoves(0));
+            $('#btnPrev').on('click', () => { if (currentMove > 0) navigateMoves(currentMove - 1); });
+            $('#btnNext').on('click', () => { if (currentMove < moveHistory.length - 1) navigateMoves(currentMove + 1); });
+            $('#btnEnd').on('click', () => navigateMoves(moveHistory.length - 1));
+            
+            const showPlayerDetails = (playerId) => {
+                const player = players.find(p => p.id === playerId);
+                if (!player) return;
+
+                const playerGames = games.filter(g => g.white_player_id === playerId || g.black_player_id === playerId)
+                                         .sort((a, b) => new Date(b.date) - new Date(a.date));
+
+                playerDetailsContent.innerHTML = `
+                    <div class="flex justify-between items-start">
+                        <div>
+                            <h2 class="text-3xl font-bold">${player.name}</h2>
+                            <p class="text-gray-400 text-lg">${player.country || 'N/A'} - Rating: ${player.rating || 'Unrated'}</p>
+                            ${player.fide_link ? `<a href="${player.fide_link}" target="_blank" class="text-blue-400 hover:underline">View FIDE Profile &rarr;</a>` : ''}
+                        </div>
+                        <button id="closePlayerDetails" class="text-gray-400 hover:text-white text-3xl">&times;</button>
+                    </div>
+                    <div class="border-t border-gray-700 my-4"></div>
+                    <div class="flex-grow overflow-y-auto pr-4">
+                        <h3 class="text-xl font-semibold mb-4">Games (${playerGames.length})</h3>
+                        <div class="space-y-4">
+                            ${playerGames.length > 0 ? playerGames.map(game => `
+                                <div class="card p-4 rounded-lg cursor-pointer hover:border-blue-400" data-game-id="${game.id}">
+                                    <div class="flex justify-between items-center mb-2">
+                                        <div class="font-semibold">
+                                            <span>${game.white_player_name}</span>
+                                            <span class="text-gray-400 mx-2">vs</span>
+                                            <span>${game.black_player_name}</span>
+                                        </div>
+                                        <div class="text-lg font-bold ${game.result === '1-0' && game.white_player_id === playerId ? 'text-green-400' : game.result === '0-1' && game.black_player_id === playerId ? 'text-green-400' : game.result === '1-0' && game.black_player_id === playerId ? 'text-red-400' : game.result === '0-1' && game.white_player_id === playerId ? 'text-red-400' : ''}">${game.result}</div>
+                                    </div>
+                                    <p class="text-sm text-gray-500">${game.event || 'Casual Game'} - ${game.date ? new Date(game.date).toLocaleDateString() : 'N/A'}</p>
+                                </div>
+                            `).join('') : '<p class="text-gray-500">No games found for this player.</p>'}
+                        </div>
+                    </div>
+                `;
+                
+                playerDetailsModal.classList.remove('hidden');
+                document.getElementById('closePlayerDetails').addEventListener('click', () => playerDetailsModal.classList.add('hidden'));
+                
+                playerDetailsContent.querySelectorAll('[data-game-id]').forEach(el => {
+                    el.addEventListener('click', (e) => {
+                        const gameId = parseInt(e.currentTarget.dataset.gameId);
+                        playerDetailsModal.classList.add('hidden');
+                        showGameDetails(gameId);
+                    });
+                });
+            };
+
+            const populatePlayerSelects = () => {
+                const profilePlayerSelect = document.getElementById('profilePlayer');
+                const opponentPlayerSelect = document.getElementById('opponentPlayer');
+
+                profilePlayerSelect.innerHTML = '<option value="">Select Player</option>';
+                opponentPlayerSelect.innerHTML = '<option value="">Select Opponent</option>';
+                opponentPlayerSelect.innerHTML += '<option value="new" class="text-blue-400 font-bold">-- Add New Opponent --</option>';
+
+                players.forEach(player => {
+                    profilePlayerSelect.innerHTML += `<option value="${player.id}">${player.name}</option>`;
+                    opponentPlayerSelect.innerHTML += `<option value="${player.id}">${player.name}</option>`;
+                });
+            };
+            
+            const showFeedback = (message, isError = false) => {
+                adminFeedback.textContent = message;
+                adminFeedback.style.color = isError ? '#f87171' : '#4ade80';
+                setTimeout(() => adminFeedback.textContent = '', 3000);
+            };
+
+            // --- EVENT LISTENERS ---
+
+            adminLoginBtn.addEventListener('click', () => loginModal.classList.remove('hidden'));
+            closeLoginModal.addEventListener('click', () => loginModal.classList.add('hidden'));
+            loginForm.addEventListener('submit', (e) => {
+                e.preventDefault();
+                if (document.getElementById('password').value === ADMIN_PASSWORD) {
+                    loginModal.classList.add('hidden');
+                    adminPanelModal.classList.remove('hidden');
+                    loginError.textContent = '';
+                    loginForm.reset();
+                } else {
+                    loginError.textContent = 'Incorrect password. Please try again.';
+                }
+            });
+
+            closeAdminPanel.addEventListener('click', () => adminPanelModal.classList.add('hidden'));
+
+            const tabs = { addPlayerTab, addGameTab, managePlayersTab };
+            const sections = { addPlayerTab: addPlayerSection, addGameTab: addGameSection, managePlayersTab: managePlayersSection };
+            Object.keys(tabs).forEach(tabId => {
+                tabs[tabId].addEventListener('click', () => {
+                    Object.values(tabs).forEach(t => t.classList.remove('tab-active'));
+                    Object.values(sections).forEach(s => s.classList.add('hidden'));
+                    tabs[tabId].classList.add('tab-active');
+                    sections[tabId].classList.remove('hidden');
+                    if(tabId === 'managePlayersTab') populateAdminPlayerList();
+                });
+            });
+
+            addPlayerForm.addEventListener('submit', async (e) => {
+                e.preventDefault();
+                const newPlayer = {
+                    name: document.getElementById('playerName').value,
+                    fide_id: document.getElementById('fideId').value || null,
+                    fide_link: document.getElementById('fideLink').value || null,
+                    rating: document.getElementById('rating').value || null,
+                    country: document.getElementById('country').value || null,
+                    details: document.getElementById('details').value || null,
+                };
+                const { error } = await supabaseClient.from('players').insert([newPlayer]);
+                if (error) {
+                    showFeedback(`Error adding player: ${error.message}`, true);
+                } else {
+                    showFeedback('Player added successfully!');
+                    addPlayerForm.reset();
+                    await fetchPlayers();
+                    performSearch();
+                }
+            });
+            
+            addGameForm.addEventListener('submit', async (e) => {
+                e.preventDefault();
+                const profilePlayerId = document.getElementById('profilePlayer').value;
+                const opponentSelection = opponentPlayerSelect.value;
+                const playerColor = document.querySelector('input[name="playerColor"]:checked').value;
+
+                const profilePlayer = players.find(p => p.id == profilePlayerId);
+                let opponentPlayer;
+
+                if (opponentSelection === 'new') {
+                    const opponentName = document.getElementById('opponentName').value;
+                    const opponentRating = document.getElementById('opponentRating').value || null;
+                    if (!opponentName) {
+                        showFeedback('New opponent name is required.', true);
+                        return;
+                    }
+                    opponentPlayer = { id: null, name: opponentName, rating: opponentRating };
+                } else {
+                    opponentPlayer = players.find(p => p.id == opponentSelection);
+                }
+                
+                if (!profilePlayer || !opponentPlayer) {
+                    showFeedback('Could not find player data. Please select both players.', true);
+                    return;
+                }
+                
+                if (profilePlayer.id && profilePlayer.id === opponentPlayer.id) {
+                    showFeedback('Player and opponent cannot be the same.', true);
+                    return;
+                }
+
+                const whitePlayer = playerColor === 'white' ? profilePlayer : opponentPlayer;
+                const blackPlayer = playerColor === 'black' ? profilePlayer : opponentPlayer;
+
+                const newGame = {
+                    white_player_id: whitePlayer.id || null,
+                    black_player_id: blackPlayer.id || null,
+                    white_player_name: whitePlayer.name,
+                    black_player_name: blackPlayer.name,
+                    white_player_rating: whitePlayer.rating || null,
+                    black_player_rating: blackPlayer.rating || null,
+                    result: document.getElementById('result').value,
+                    event: document.getElementById('event').value || null,
+                    date: document.getElementById('date').value || null,
+                    pgn: document.getElementById('pgn').value,
+                };
+
+                const { error } = await supabaseClient.from('games').insert([newGame]);
+                if (error) {
+                    showFeedback(`Error adding game: ${error.message}`, true);
+                } else {
+                    showFeedback('Game added successfully!');
+                    addGameForm.reset();
+                    newOpponentFields.classList.add('hidden');
+                    await fetchGames();
+                }
+            });
+
+            editPlayerForm.addEventListener('submit', async (e) => {
+                e.preventDefault();
+                const playerId = document.getElementById('editPlayerId').value;
+                const updatedPlayer = {
+                    name: document.getElementById('editPlayerName').value,
+                    fide_id: document.getElementById('editFideId').value || null,
+                    fide_link: document.getElementById('editFideLink').value || null,
+                    rating: document.getElementById('editRating').value || null,
+                    country: document.getElementById('editCountry').value || null,
+                    details: document.getElementById('editDetails').value || null,
+                };
+                const { error } = await supabaseClient.from('players').update(updatedPlayer).eq('id', playerId);
+                if (error) {
+                    showFeedback(`Error updating player: ${error.message}`, true);
+                } else {
+                    showFeedback('Player updated successfully!');
+                    editPlayerModal.classList.add('hidden');
+                    await fetchPlayers();
+                    populateAdminPlayerList();
+                    performSearch();
+                }
+            });
+
+            adminPlayersList.addEventListener('click', (e) => {
+                if (e.target.classList.contains('edit-player-btn')) {
+                    showEditPlayerModal(parseInt(e.target.dataset.playerId));
+                }
+            });
+
+            opponentPlayerSelect.addEventListener('change', () => {
+                if(opponentPlayerSelect.value === 'new') {
+                    newOpponentFields.classList.remove('hidden');
+                    document.getElementById('opponentName').required = true;
+                } else {
+                    newOpponentFields.classList.add('hidden');
+                    document.getElementById('opponentName').required = false;
+                }
+            });
+            
+            searchInput.addEventListener('input', performSearch);
+            closeGameDetails.addEventListener('click', () => gameDetailsModal.classList.add('hidden'));
+            closeEditPlayerModal.addEventListener('click', () => editPlayerModal.classList.add('hidden'));
+
+            window.addEventListener('keydown', (e) => {
+                if(e.key === 'Escape') {
+                    [loginModal, adminPanelModal, playerDetailsModal, gameDetailsModal, editPlayerModal].forEach(m => m.classList.add('hidden'));
+                }
+            });
+
+            // --- INITIALIZATION ---
+            const initializeApp = async () => {
+                await fetchPlayers();
+                await fetchGames();
+            };
+
+            initializeApp();
+        });
+    </script>
+</body>
+</html>
+
+
